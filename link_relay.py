@@ -851,7 +851,13 @@ def run_links(api, remote: dict, pages: list[dict], settings: Settings, limit: i
                for x in remote.get("captions") or []]
     done = []
     items = (remote.get("items") or [])[:limit]
+    started = time.time()
+    budget = float(env("LINK_BUDGET_MIN", "40") or 40) * 60      # job GitHub tamat pada 60 minit
     for i, item in enumerate(items, 1):
+        if time.time() - started > budget:
+            log(f"Had masa larian dicapai ({int(budget // 60)} minit): {len(items) - i + 1} pautan lagi akan "
+                "diproses pada larian seterusnya.")
+            break
         pc = profiles.get(item["profile"]) or {}
         log(f"[{i}/{len(items)}] {item['url']} → profile '{item['profile']}'")
         try:

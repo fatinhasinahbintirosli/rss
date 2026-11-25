@@ -41,7 +41,8 @@ def test_each_page_gets_own_video(clip):
     posts = [{"pageId": "1", "message": "a"}, {"pageId": "2", "message": "b"}]
     targets = [{"page_id": "1", "page_name": "P1"}, {"page_id": "2", "page_name": "P2"}]
     url, info = branding.finalize(clip, posts, targets, api, brand=True, log=lambda *_: None)
-    assert [p["videoUrl"] for p in posts] == ["https://media.tikt0k.me/external/1.mp4", "https://media.tikt0k.me/external/2.mp4"]
+    got = [p["videoUrl"] for p in posts]
+    assert len(set(got)) == 2 and all(u.startswith("https://media.tikt0k.me/external/") for u in got)
     assert url == posts[0]["videoUrl"] and info["branding"]["videos"] == 2
 
 

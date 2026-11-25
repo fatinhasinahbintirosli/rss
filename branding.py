@@ -132,7 +132,8 @@ def compose(path: str, overlays: list[tuple[str, int, int]], out: str) -> str:
         last = tag
     chain.append(f"{last}format=yuv420p[v]")
     cmd += ["-filter_complex", ";".join(chain), "-map", "[v]", "-map", "0:a?", "-c:v", "libx264",
-            "-preset", "veryfast", "-crf", "20", "-c:a", "copy", "-movflags", "+faststart", out]
+            "-preset", os.environ.get("BRAND_PRESET", "superfast"), "-crf", "21", "-threads", "2",
+            "-c:a", "copy", "-movflags", "+faststart", out]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if r.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) < 1000:
         raise RuntimeError(f"ffmpeg gagal: {(r.stderr or '')[-300:]}")
@@ -177,25 +178,38 @@ def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: b
                 log(f"   tulisan atas video (bawah): {p['text']} {p.get('emoji', '')}".rstrip())
         pinfo = page_info(api, log)
         names = {str(t["page_id"]): t.get("page_name") or "" for t in targets}
-        urls: dict[str, str] = {}
-        made = 0
+        # Satu tugasan setiap kombinasi (nama, gambar) unik; page dengan nama & gambar sama kongsi video
+        jobs: dict[str, tuple[str, str, str]] = {}
+        page_key: dict[str, str] = {}
         for post in posts:
             pid = str(post["pageId"])
-            if time.time() - started > max_seconds:
-                raise TimeoutError(f"masa tamat selepas {made} page")
             meta = pinfo.get(pid, {})
             name = meta.get("name") or names.get(pid, "")
             pic = _download_picture(pid, meta.get("picture", ""))
             key = hashlib.md5(f"{name}|{pic}".encode()).hexdigest()[:10]
-            if key not in urls:                         # page dengan nama & gambar sama → kongsi video
-                bpng = os.path.splitext(path)[0] + f"_brand_{pid}.png"
-                x, y, _, _ = brand_png(name, pic, w, h, bpng)
-                out = os.path.splitext(path)[0] + f"_brand_{pid}.mp4"
-                compose(path, [o for o in [text_ov, (bpng, x, y)] if o], out)
-                urls[key] = api.upload(out)
+            page_key[pid] = key
+            jobs.setdefault(key, (pid, name, pic))
+
+        def one(key: str) -> str:
+            pid, name, pic = jobs[key]
+            if time.time() - started > max_seconds:
+                raise TimeoutError("masa tamat")
+            bpng = os.path.splitext(path)[0] + f"_brand_{pid}.png"
+            x, y, _, _ = brand_png(name, pic, w, h, bpng)
+            out = os.path.splitext(path)[0] + f"_brand_{pid}.mp4"
+            compose(path, [o for o in [text_ov, (bpng, x, y)] if o], out)
+            try:
+                return api.upload(out)
+            finally:
                 os.remove(out)
-                made += 1
-            post["videoUrl"] = urls[key]
+
+        # 2 encode serentak (setiap satu 2 thread) dan upload berjalan sambil encode seterusnya
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=int(os.environ.get("BRAND_WORKERS", "2"))) as ex:
+            urls = dict(zip(jobs, ex.map(one, list(jobs))))
+        made = len(urls)
+        for post in posts:
+            post["videoUrl"] = urls[page_key[str(post["pageId"])]]
         info["branding"] = {"pages": len(posts), "videos": made, "seconds": round(time.time() - started)}
         log(f"   logo & nama page: {made} video untuk {len(posts)} page ({round(time.time() - started)} saat)")
         return posts[0]["videoUrl"], info
