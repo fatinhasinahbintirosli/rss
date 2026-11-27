@@ -27,6 +27,32 @@ from .models import BLOCK, WARN, fmt_ts
 
 BASE = "https://generativelanguage.googleapis.com"
 
+# Unsur/kata dilarang pilihan pengguna (diisi oleh postolab_relay daripada tetapan profile Auto Reels).
+CUSTOM_TERMS: list[str] = []
+GLOSSARY = {
+    "peluk": "people hugging or embracing",
+    "cium": "kissing",
+    "pelacur": "prostitution / a prostitute or sex worker",
+    "bercumbu": "making out, intimate romantic or sexual foreplay",
+    "bercucuk tanam": "sexual intercourse (euphemism)",
+}
+
+
+def _custom_prompt() -> str:
+    terms = [t for t in CUSTOM_TERMS if t]
+    if not terms:
+        return ""
+    lines = "\n".join(f'- "{t}"' + (f" ({GLOSSARY[t]})" if t in GLOSSARY else "") for t in terms)
+    return f"""
+
+CUSTOM BLOCKED ELEMENTS (the page owner does NOT want any video containing these). Check the picture, the speech,
+the on-screen text and the caption, including synonyms, other forms of the word and the action shown (for example
+a hug or a kiss on screen counts even if nobody says the word). Terms:
+{lines}
+Add a top-level JSON key "custom_hits" (empty list if none): [{{"term": "<term exactly as listed above>",
+"source": "visual|speech|screen|caption", "t": 3.0, "evidence": "short reason in Bahasa Melayu"}}].
+Report only clear occurrences, not vague similarities."""
+
 
 class GeminiError(RuntimeError):
     pass
@@ -38,6 +64,7 @@ class GeminiReview:
     transcript: list[dict] = field(default_factory=list)   # {start, end, text}
     screen_text: list[dict] = field(default_factory=list)  # {t, text}
     text_issues: list[dict] = field(default_factory=list)  # same shape as layer 4 AI issues
+    custom_hits: list[dict] = field(default_factory=list)  # {term, source, t, evidence}: unsur dilarang pengguna
 
 
 def _ts(v) -> float | None:
@@ -64,7 +91,7 @@ def _ts(v) -> float | None:
 def build_prompt(caption: str) -> str:
     vcats = "\n".join(f"- {k}: {v[1]}" for k, v in policy.VISUAL.items())
     tcats = "\n".join(f"- {k}: {v[1]}" for k, v in policy.TEXT.items())
-    return f"""You are a strict but fair content moderator. This video will be posted as a Reel on a Malaysian
+    prompt = f"""You are a strict but fair content moderator. This video will be posted as a Reel on a Malaysian
 Facebook Page. Watch the whole video and listen to the audio. Normal everyday content, selling,
 cooking, news reporting and religious greetings are fine. Flag only real issues under Meta
 Community Standards and Malaysian law.
@@ -102,6 +129,7 @@ Return JSON only:
                     "timestamp": 3.0, "quote": "short exact quote", "reason": "Bahasa Melayu",
                     "fix": "cadangan pembetulan dalam Bahasa Melayu"}}]
 }}"""
+    return prompt + _custom_prompt()
 
 
 def parse_review(data: dict) -> GeminiReview:
@@ -129,6 +157,11 @@ def parse_review(data: dict) -> GeminiReview:
         it = dict(it)
         it["timestamp"] = _ts(it.get("timestamp"))
         r.text_issues.append(it)
+    for it in data.get("custom_hits") or []:
+        term = str(it.get("term", "")).strip().lower()
+        if term:
+            r.custom_hits.append({"term": term, "source": str(it.get("source", "video"))[:20], "t": _ts(it.get("t")),
+                                  "evidence": str(it.get("evidence", ""))[:200]})
     return r
 
 
