@@ -111,6 +111,9 @@ def _gemini_layers(path: str, caption: str, has_audio: bool, settings: Settings,
                     (i["category"], i["severity"], i["confidence"], i["description"]))
             l3.findings = layer3_visual.aggregate(frames, fr_review)
             l3.data = {"provider": "gemini", "model": settings.gemini_model}
+            # Untuk penapis "unsur dilarang" (postolab_relay): hit Gemini + teks suara/skrin
+            l3.data["custom_hits"] = rv.custom_hits
+            l3.data["speech_text"] = " ".join([s["text"] for s in rv.transcript] + [s["text"] for s in rv.screen_text])
         out.append(l3)
 
     if 4 in layers:
