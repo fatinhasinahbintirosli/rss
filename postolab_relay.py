@@ -82,6 +82,7 @@ class Cfg:
         self.video_text = False                 # tulisan atas video (AI tulis, kotak kuning)
         self.branding = False                   # logo (gambar profil) + nama page di kiri atas, setiap page
         self.isolate_voice = False              # video TikTok: buang muzik, kekal suara (Demucs)
+        self.blocked_terms: list[str] = []      # unsur/kata dilarang (profile): video yang ada unsur ini tidak diambil
         self.comment_text = None                # komen pertama (teks template), None = tiada
         self.comment_image = True               # sertakan screenshot video dalam komen pertama
         self.slots = None             # {"start","end","step"} dari tetapan profile (None = lalai Postolab)
@@ -398,6 +399,60 @@ def original_caption(text: str, rec: dict | None = None) -> str:
     return text
 
 
+def clean_terms(v) -> list[str]:
+    """Senarai unsur/kata dilarang (profile): huruf kecil, tanpa pendua."""
+    out: list[str] = []
+    for t in (v if isinstance(v, list) else []):
+        t = re.sub(r"\s+", " ", str(t)).strip().lower()[:60]
+        if t and t not in out:
+            out.append(t)
+    return out[:60]
+
+
+def term_regex(terms: list[str]):
+    """Padan kata + imbuhan Melayu (me-/mem-/ber-/di-/ter-/pe- ... -kan/-an/-i/-nya). Contoh: peluk -> memeluk, pelukan."""
+    forms: list[str] = []
+    for t in terms:
+        for w in {t} | ({"mem" + t[1:], "me" + t[1:]} if t.startswith("p") else set()):
+            forms.append(r"\s+".join(re.escape(x) for x in w.split(" ")))
+    if not forms:
+        return None
+    return re.compile(r"(?<!\w)(?:me|mem|men|meng|meny|ber|di|ter|pe|per)?(?:" + "|".join(forms)
+                      + r")(?:kan|an|i|nya|lah)?(?!\w)", re.I | re.U)
+
+
+def find_terms(text: str, terms: list[str]) -> list[str]:
+    rx = term_regex(terms)
+    if not rx or not text:
+        return []
+    return sorted({m.group(0).strip().lower() for m in rx.finditer(text)})[:5]
+
+
+def custom_findings(report, item: dict, terms: list[str]) -> list:
+    """Unsur dilarang pilihan pengguna: caption, suara/teks atas video, dan visual (dikesan Gemini)."""
+    if not terms:
+        return []
+    out = []
+    l3 = next((lr for lr in report.layers if lr.layer == 3), None)
+    data = l3.data if l3 else {}
+    for code, label, text in (("caption", "caption", item.get("caption") or ""),
+                              ("speech", "suara/teks dalam video", data.get("speech_text") or "")):
+        hit = find_terms(text, terms)
+        if hit:
+            out.append(Finding(layer=3, severity=BLOCK, code="custom_block:" + code,
+                               message=f"Kata dilarang dalam {label}.", evidence=", ".join(hit)))
+    wanted = set(terms)
+    for h in data.get("custom_hits") or []:
+        term = str(h.get("term") or "").strip().lower()
+        if term in wanted:
+            t = h.get("t")
+            out.append(Finding(layer=3, severity=BLOCK, code="custom_block:visual",
+                               message=f"Unsur dilarang dikesan ({h.get('source') or 'video'}): {term}.",
+                               timestamps=[float(t)] if isinstance(t, (int, float)) else [],
+                               evidence=str(h.get("evidence") or "")[:160]))
+    return out
+
+
 def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, state: dict, api: Postolab,
                  checker=check_video, ask_factory=gemini_ask_factory, log=print, cache: dict | None = None) -> dict:
     rec = {"source": item["source"], "at": dt.datetime.now(dt.timezone.utc).isoformat(), "reasons": []}
@@ -407,6 +462,12 @@ def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, st
     if not targets:
         rec.update(status="skipped", summary="Tiada Page sasaran (semua dikecualikan).")
         return rec
+
+    if cfg.blocked_terms:                          # semak caption asal dahulu (sebelum muat turun, jimat kos)
+        hit = find_terms(item.get("caption") or "", cfg.blocked_terms)
+        if hit:
+            rec.update(status="skipped", summary="Dilangkau: kata dilarang dalam caption (" + ", ".join(hit) + ").")
+            return rec
 
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, f"{item['id']}.mp4")
@@ -431,6 +492,10 @@ def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, st
                 report.layers[0].findings.extend(extra)
             if cache is not None:
                 cache[item["id"]] = copy.deepcopy(report)
+        if cfg.blocked_terms:
+            extra_hits = custom_findings(report, item, cfg.blocked_terms)
+            if extra_hits and report.layers:
+                report.layers[0].findings.extend(extra_hits)
         accepted = []
         for f in report.findings:
             if f.code.split(":")[0] in cfg.force_block:
@@ -570,6 +635,7 @@ def profile_cfg(base: Cfg, name: str, gl: dict, pc: dict, rows: dict, templates:
     c.video_text = pc.get("video_text") is True
     c.branding = pc.get("branding") is True
     c.isolate_voice = pc.get("tiktok_isolate_voice") is True
+    c.blocked_terms = clean_terms(pc.get("blocked_terms"))
     tpl = next((t for t in templates or [] if t.get("id") and t.get("id") == pc.get("comment_id")), None)
     c.comment_text = (tpl.get("text") or "").strip() or None if tpl else None
     c.comment_image = pc.get("comment_image", True) is not False
@@ -717,6 +783,8 @@ def run_remote(base: Cfg, settings: Settings, api: Postolab, remote: dict, feed:
     if gl.get("dry_run", True):
         print("MOD PERCUBAAN: caption dijana tetapi TIADA apa-apa dijadualkan ke Postolab.")
     suffixes = [c.caption_suffix for c in cfgs]
+    import video_checker.gemini as _gem
+    _gem.CUSTOM_TERMS = sorted({t for c in cfgs for t in c.blocked_terms})   # Gemini diminta kesan unsur ini juga
     state = {"captions": [cap.clean_body(x, suffixes) for x in remote.get("captions") or []]}
     cache, done = {}, []
     jobs = plan_jobs(feed, cfgs, rows, int(gl.get("max_videos_per_run") or base.max_per_run))
