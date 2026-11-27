@@ -413,12 +413,12 @@ def term_regex(terms: list[str]):
     """Padan kata + imbuhan Melayu (me-/mem-/ber-/di-/ter-/pe- ... -kan/-an/-i/-nya). Contoh: peluk -> memeluk, pelukan."""
     forms: list[str] = []
     for t in terms:
-        for w in {t} | ({"mem" + t[1:], "me" + t[1:]} if t.startswith("p") else set()):
+        for w in {t} | ({"mem" + t[1:], "me" + t[2:]} if t.startswith("pe") else set()):
             forms.append(r"\s+".join(re.escape(x) for x in w.split(" ")))
     if not forms:
         return None
     return re.compile(r"(?<!\w)(?:me|mem|men|meng|meny|ber|di|ter|pe|per)?(?:" + "|".join(forms)
-                      + r")(?:kan|an|i|nya|lah)?(?!\w)", re.I | re.U)
+                      + r")(?:kan|an|i|nya|lah)*(?!\w)", re.I | re.U)
 
 
 def find_terms(text: str, terms: list[str]) -> list[str]:
