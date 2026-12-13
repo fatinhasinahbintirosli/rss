@@ -16,19 +16,15 @@ jobs:
         run: |
           printf '%s' "$THREADS_COOKIES" > tc.txt
           THREADS_COOKIES_FILE=tc.txt python - <<'PY'
-          import re, image_fetch, link_relay as lr, fb_reels_rss as fbr
-          from playwright.sync_api import sync_playwright
-          u = "https://www.threads.com/@xtra_my/post/DfjyRI1lvRt"
-          with sync_playwright() as p:
-              b = p.chromium.launch(headless=True)
-              ctx = b.new_context(user_agent=lr.UA, viewport={"width": 1280, "height": 1600})
-              ctx.add_cookies([c for c in fbr._netscape_cookies("tc.txt")])
-              pg = ctx.new_page(); pg.goto(u, wait_until="domcontentloaded", timeout=60000); pg.wait_for_timeout(6000)
-              print("URL", pg.url, "TITLE", pg.title())
-              print("VIDEOS", pg.evaluate("() => Array.from(document.querySelectorAll('video')).map(v => [v.offsetWidth, v.offsetHeight, (v.currentSrc||v.src||'').slice(0,40)])"))
-              h = pg.content()
-              for pat in [r'"video_versions"\s*:\s*\[\s*\{', r'"video_versions"', r'"media_type"\s*:\s*\d', r'image_versions2', r'"is_video"', r'playable_url', r'\.mp4']:
-                  print("  ", pat, len(re.findall(pat, h)))
-              print("PVL", len(lr.page_video_list(h)), "TI", len(image_fetch.threads_images(h)))
-              b.close()
+          import tempfile, image_fetch
+          for u in ["https://www.threads.com/@xtra_my/post/DfjyRI1lvRt", "https://www.threads.com/@meloditerhangat/post/DfeNqEWE4lM",
+                    "https://en.wikipedia.org/wiki/Kuala_Lumpur"]:
+              with tempfile.TemporaryDirectory() as td:
+                  try:
+                      v = image_fetch.fetch_image(u, td)
+                      print("IMG", u, v["width"], v["height"])
+                  except image_fetch.NotImage as e:
+                      print("NOTIMAGE", u, e)
+                  except Exception as e:
+                      print("ERR", u, type(e).__name__, str(e)[:150])
           PY

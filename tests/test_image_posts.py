@@ -84,3 +84,9 @@ def test_not_image_keeps_video_error(monkeypatch):
         lr.process_link({"id": "y", "url": "https://x.com/v", "profile": "deli"}, {"pages": "all"},
                         [{"page_id": "1", "page_name": "A"}], lr.Settings(), [], Api(), fetcher=no_video,
                         log=lambda *_: None)
+
+
+def test_video_data_detected():
+    assert image_fetch.has_video_data('{"video_versions":[{"type":101,"url":"https://x/a.mp4"}]}')
+    assert image_fetch.has_video_data('{"media_type":2}')
+    assert not image_fetch.has_video_data('{"image_versions2":{"candidates":[]},"media_type":1}')

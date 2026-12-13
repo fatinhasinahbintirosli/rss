@@ -104,12 +104,18 @@ def _browser_images(url: str, cookiefile: str, proxy: str) -> tuple[list[str], s
                      ogVideo: og('og:video') || og('og:video:url'), vids };
         }""")
         info["html"] = page.content()          # penuh (tanpa had saiz) untuk kesan video dalam data halaman
+        final_url = page.url
         browser.close()
+    # Dialih ke laman lain (log masuk, laman utama, post dipadam) → gambar di situ BUKAN dari post ini
+    code = re.search(r"/post/([\w-]+)|fbid=(\d+)|/(?:posts|photos?)/([\w.-]+)", url)
+    ident = next((g for g in (code.groups() if code else []) if g), "")
+    if re.search(r"/login|/checkpoint|accounts/login", final_url) or (ident and ident not in final_url):
+        raise NotImage(f"halaman dialih ke {final_url[:80]} (post tidak ditemui atau perlu log masuk)")
     imgs = list(info.get("imgs") or [])
     if info.get("og") and not imgs:
         imgs.append(info["og"])
     if "threads." in url:
-        imgs = threads_images(info.get("html") or "") or imgs
+        imgs = threads_images(info.get("html") or "")      # Threads: HANYA data post, bukan gambar lain di halaman
     has_video = bool(info.get("ogVideo")) or (info.get("vids") or 0) > 0 or has_video_data(info.get("html") or "")
     seen, out = set(), []
     for u in imgs:
