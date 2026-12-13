@@ -70,7 +70,7 @@ def _meta(text: str, prop: str) -> str:
     return html.unescape(m.group(1)) if m else ""
 
 
-def _browser_images(url: str, cookiefile: str, proxy: str) -> tuple[list[str], str, bool]:
+def _browser_images(url: str, cookiefile: str, proxy: str, use_cookies: bool = True) -> tuple[list[str], str, bool]:
     """Buka halaman dalam Chromium (dengan cookies jika ada). Pulangkan (gambar besar ikut urutan, tajuk, ada_video)."""
     from playwright.sync_api import sync_playwright
     lr = _lr()
@@ -80,7 +80,7 @@ def _browser_images(url: str, cookiefile: str, proxy: str) -> tuple[list[str], s
             launch["proxy"] = {"server": proxy}
         browser = p.chromium.launch(**launch)
         ctx = browser.new_context(user_agent=lr.UA, viewport={"width": 1280, "height": 1600}, locale="ms-MY")
-        files = [f for f in (os.environ.get("THREADS_COOKIES_FILE", ""), cookiefile) if f]
+        files = [f for f in (os.environ.get("THREADS_COOKIES_FILE", ""), cookiefile) if f] if use_cookies else []
         if files:
             import fb_reels_rss as fbr
             try:
@@ -157,7 +157,13 @@ def find_images(url: str, cookiefile: str = "", proxy: str = "") -> tuple[list[s
         og = _meta(text, "og:image")
         if og:
             return [og], _meta(text, "og:description") or _meta(text, "og:title")
-    imgs, title, has_video = _browser_images(url, cookiefile, proxy)
+    try:
+        imgs, title, has_video = _browser_images(url, cookiefile, proxy, use_cookies=False)
+        if not imgs and not has_video:
+            raise NotImage("tiada gambar tanpa log masuk")
+    except NotImage:
+        # Post terhad / perlu log masuk: cuba sekali lagi dengan cookies
+        imgs, title, has_video = _browser_images(url, cookiefile, proxy, use_cookies=True)
     if has_video:
         raise NotImage("halaman ada video")
     if not imgs:

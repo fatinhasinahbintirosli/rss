@@ -233,7 +233,7 @@ def ensure_chromium() -> None:
 
 
 def browser_video_url(url: str, proxy: str = "", wait_ms: int = 8000, index: int = 1,
-                      cookiefile: str = "") -> tuple[str, str, str]:
+                      cookiefile: str = "", use_cookies: bool = True) -> tuple[str, str, str]:
     """Buka halaman dalam Chromium (tanpa paparan) seperti pelawat biasa, tangkap fail video yang dimuatkan
     oleh JavaScript halaman (Threads memuatkan video selepas halaman dibuka). Pulangkan (mp4, tajuk, thumbnail)."""
     ensure_chromium()
@@ -246,7 +246,7 @@ def browser_video_url(url: str, proxy: str = "", wait_ms: int = 8000, index: int
             launch["proxy"] = {"server": proxy}
         browser = p.chromium.launch(**launch)
         ctx = browser.new_context(user_agent=UA, viewport={"width": 1280, "height": 900}, locale="ms-MY")
-        cookie_files = [f for f in (env("THREADS_COOKIES_FILE"), cookiefile) if f]
+        cookie_files = [f for f in (env("THREADS_COOKIES_FILE"), cookiefile) if f] if use_cookies else []
         if cookie_files:
             # Post Threads "tidak tersedia untuk semua" (had umur / negara) hanya boleh dibuka bila log masuk:
             # guna cookies threads.com / instagram.com dari secret THREADS_COOKIES (atau LINK_COOKIES)
@@ -507,8 +507,14 @@ def fetch_video(url: str, outdir: str, max_minutes: int = 15, cookiefile: str = 
             # Threads memuatkan video melalui JavaScript → buka dalam Chromium tanpa paparan
             try:
                 print("   Threads: cuba melalui browser (Chromium)…")
-                mp4, title, thumb = browser_video_url(threads_candidates(url)[1], proxy or env("PROXY_URL"),
-                                                      index=index, cookiefile=cookiefile)
+                # Tanpa cookies dahulu (cookies yang luput/rosak buat Threads alih ke laman utama);
+                # cookies hanya untuk post terhad ("not available to everyone")
+                try:
+                    mp4, title, thumb = browser_video_url(threads_candidates(url)[1], proxy or env("PROXY_URL"),
+                                                          index=index, cookiefile=cookiefile, use_cookies=False)
+                except DownloadError:
+                    mp4, title, thumb = browser_video_url(threads_candidates(url)[1], proxy or env("PROXY_URL"),
+                                                          index=index, cookiefile=cookiefile)
                 download(mp4, path)
                 if not _has_video(path):
                     raise DownloadError("Fail yang dimuatkan oleh halaman bukan video.")

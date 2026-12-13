@@ -3,32 +3,31 @@ on: workflow_dispatch
 jobs:
   t:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: |
           pip install -q -r requirements.txt
+          pip install -q -U --pre yt-dlp
           python -m playwright install --with-deps chromium >/dev/null
+          sudo apt-get install -y -qq ffmpeg >/dev/null
       - env:
           THREADS_COOKIES: ${{ secrets.THREADS_COOKIES }}
         run: |
           printf '%s' "$THREADS_COOKIES" > tc.txt
-          python - <<'PY'
-          import time, link_relay as lr, fb_reels_rss as fbr
-          from playwright.sync_api import sync_playwright
-          ck = fbr._netscape_cookies("tc.txt")
-          exp = [c.get("expires") for c in ck if c["name"] == "sessionid"]
-          print("SESSIONID", bool(exp), "luput:", time.strftime("%Y-%m-%d", time.gmtime(float(exp[0]))) if exp and exp[0] else "-")
+          THREADS_COOKIES_FILE=tc.txt python - <<'PY'
+          import os, tempfile, image_fetch, link_relay as lr
           u = "https://www.threads.com/@xtra_my/post/DfjyRI1lvRt"
-          with sync_playwright() as p:
-              b = p.chromium.launch(headless=True)
-              for label, cookies in [("TANPA cookies", []), ("DENGAN cookies", ck)]:
-                  ctx = b.new_context(user_agent=lr.UA)
-                  if cookies: ctx.add_cookies(cookies)
-                  pg = ctx.new_page(); pg.goto(u, wait_until="domcontentloaded", timeout=60000); pg.wait_for_timeout(6000)
-                  print(label, "->", pg.url, "|", pg.inner_text("body")[:120].replace("\n", " "))
-                  ctx.close()
-              b.close()
+          with tempfile.TemporaryDirectory() as td:
+              try:
+                  v = image_fetch.fetch_image(u, td); print("IMG (salah!)", v["width"], v["height"])
+              except image_fetch.NotImage as e:
+                  print("NOTIMAGE (betul)", e)
+          with tempfile.TemporaryDirectory() as td:
+              try:
+                  v = lr.fetch_video(u, td, 15); print("VIDEO OK", os.path.getsize(v["path"]))
+              except Exception as e:
+                  print("VIDEO ERR", str(e)[:200])
           PY
