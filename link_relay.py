@@ -117,23 +117,24 @@ def resolve_threads_share(url: str, cookiefile: str = "") -> str:
         return url
     post_re = re.compile(r"https?://(?:www\.)?threads\.(?:com|net)/@[\w.\-]+/post/[\w\-]+", re.I)
     files = [f for f in (env("THREADS_COOKIES_FILE"), cookiefile) if f]
-    try:
-        import fb_reels_rss as fbr
-        s = requests.Session()
-        for f in files:
-            for c in fbr._netscape_cookies(f):
-                if re.search(r"threads\.|instagram\.", c.get("domain", "")):
-                    s.cookies.set(c["name"], c["value"], domain=c["domain"], path=c.get("path", "/"))
-        r = s.get(url, headers={"User-Agent": UA, "Accept-Language": "ms,en;q=0.8"}, timeout=30, allow_redirects=True)
-        for cand in [r.url] + [h.headers.get("location", "") for h in r.history]:
-            m = post_re.search(cand or "")
-            if m:
-                return m.group(0)
-        m = re.search(r'(?:og:url"\s+content|rel="canonical"\s+href)="([^"]+)"', r.text or "")
-        if m and post_re.search(m.group(1)):
-            return post_re.search(m.group(1)).group(0)
-    except Exception:
-        pass
+    import fb_reels_rss as fbr
+    for with_cookies in (False, True):            # tanpa cookies dahulu (cookies rosak buat Threads alih ke laman utama)
+        try:
+            s = requests.Session()
+            for f in (files if with_cookies else []):
+                for c in fbr._netscape_cookies(f):
+                    if re.search(r"threads\.|instagram\.", c.get("domain", "")):
+                        s.cookies.set(c["name"], c["value"], domain=c["domain"], path=c.get("path", "/"))
+            r = s.get(url, headers={"User-Agent": UA, "Accept-Language": "ms,en;q=0.8"}, timeout=30, allow_redirects=True)
+            for cand in [r.url] + [h.headers.get("location", "") for h in r.history]:
+                m = post_re.search(cand or "")
+                if m:
+                    return m.group(0)
+            m = re.search(r'(?:og:url"\s+content|rel="canonical"\s+href)="([^"]+)"', r.text or "")
+            if m and post_re.search(m.group(1)):
+                return post_re.search(m.group(1)).group(0)
+        except Exception:
+            pass
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
