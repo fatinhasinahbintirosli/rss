@@ -178,7 +178,7 @@ def pick_nth(items: list, index: int, what: str = "video"):
     if not items:
         raise DownloadError(f"Pautan ini tiada {what}.")
     if index > len(items):
-        raise DownloadError(f"Post ini cuma ada {len(items)} video, tiada video ke-{index}.")
+        raise DownloadError(f"Post ini cuma ada {len(items)} {what}, tiada {what} ke-{index}.")
     return items[index - 1]
 
 
@@ -718,12 +718,32 @@ def process_link(item: dict, pc: dict, pages: list[dict], settings: Settings, hi
         unique = False
 
     with tempfile.TemporaryDirectory() as td:
-        v = fetcher(item["url"], td, int(env("LINK_MAX_MINUTES", "15") or 15), env("COOKIES_FILE"), env("PROXY_URL"))
+        try:
+            v = fetcher(item["url"], td, int(env("LINK_MAX_MINUTES", "15") or 15), env("COOKIES_FILE"), env("PROXY_URL"))
+        except DownloadError as video_err:
+            # Bukan video? Cuba sebagai post GAMBAR (Facebook / Threads / Instagram / laman berita / pautan gambar)
+            import image_fetch
+            try:
+                v = image_fetch.fetch_image(item["url"], td, env("COOKIES_FILE"), env("PROXY_URL"))
+            except image_fetch.NotImage:
+                raise video_err from None
+            log(f"   post GAMBAR ({v['width']}x{v['height']})")
+        is_image = v.get("kind") == "image"
+        if is_image:
+            rec["detail"]["media"] = "image"
+            # Tulisan kuning pada gambar: mati secara lalai, hidup hanya jika ditick untuk pautan ini
+            if not det.get("image_text"):
+                overlay = None
+                rec["detail"].pop("video_text", None)
+                rec["detail"].pop("video_text_manual", None)
+                vt_manual = ""
+            else:
+                rec["detail"]["image_text"] = True
         rec["title"] = (v.get("title") or "")[:300]
         rec["thumb_url"] = v.get("thumb") or None
         if v.get("watermark_free") is False:
             rec["detail"]["note"] = "TikTok: versi tanpa watermark tiada, video dengan watermark digunakan."
-        if item.get("remove_music"):
+        if item.get("remove_music") and not is_image:
             log("   buang muzik, kekal suara…")
             v["path"] = music_remover(v["path"])
             rec["detail"]["music_removed"] = True
@@ -754,12 +774,13 @@ def process_link(item: dict, pc: dict, pages: list[dict], settings: Settings, hi
         posts = [{"pageId": str(p["page_id"]), "message": c} for p, c in zip(targets, caps)]
         comment = (item.get("comment_text") or "").strip() or None
         comment_img = None
-        if comment and item.get("comment_image", True):
+        if comment and item.get("comment_image", True) and not is_image:
             comment_img = api.upload(screenshot(v["path"], v.get("duration") or 0), "image/jpeg")
         import branding
-        video_url, binfo = branding.finalize(v["path"], posts, targets, api, brand=pc.get("branding") is True,
-                                             overlay_data=(overlay or {}).get("data"), want_text=overlay is not None,
-                                             caps=caps, manual=vt_manual, log=log)
+        finalize = branding.finalize_image if is_image else branding.finalize
+        video_url, binfo = finalize(v["path"], posts, targets, api, brand=pc.get("branding") is True,
+                                    overlay_data=(overlay or {}).get("data"), want_text=overlay is not None,
+                                    caps=caps, manual=vt_manual, log=log)
         info = binfo.get("video_text") or {}
         if overlay is not None:
             rec["detail"]["video_text_result"] = {k: info.get(k) for k in ("text", "emoji", "position", "skip") if info.get(k)}
@@ -778,7 +799,8 @@ def process_link(item: dict, pc: dict, pages: list[dict], settings: Settings, hi
         # Setiap masa ada sourceId sendiri supaya semakan "sudah dijadualkan" tidak menghalang masa kedua dst.
         sid = f"link:{item['id']}" if i == 0 else f"link:{item['id']}@{i}"
         res = api.schedule(video_url, sid, posts, item["profile"], stagger, slots,
-                           first_comment=comment, comment_image_url=comment_img, when=when)
+                           first_comment=comment, comment_image_url=comment_img, when=when,
+                           **({"media_type": "image"} if is_image else {}))
         created += res.get("created", [])
         skipped += res.get("skipped", [])
     res = {"created": created, "skipped": skipped}

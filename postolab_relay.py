@@ -176,8 +176,10 @@ class Postolab:
 
     def schedule(self, video_url: str, source_id: str, posts: list[dict], profile: str, stagger: int,
                  slots: dict | None = None, first_comment: str | None = None,
-                 comment_image_url: str | None = None, when: str | None = None) -> dict:
+                 comment_image_url: str | None = None, when: str | None = None, media_type: str = "video") -> dict:
         body = {"videoUrl": video_url, "sourceId": source_id, "posts": posts, "profile": profile, "stagger": stagger}
+        if media_type == "image":
+            body["mediaType"] = "image"           # post gambar (fail dalam videoUrl ialah gambar)
         if slots:
             body["slots"] = slots
         if when:                      # masa tetap (ISO) untuk semua Page; jika tiada → slot kosong seterusnya
@@ -369,9 +371,15 @@ def extra_findings(path: str) -> list[Finding]:
 def gemini_ask_factory(settings: Settings, path: str):
     """Upload video sekali, kemudian guna fail yang sama untuk semua permintaan caption."""
     client = GeminiClient(settings.gemini_api_key, settings.gemini_model)
-    f = client.wait_active(client.upload(path))
+    is_image = path.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+    mime = {"png": "image/png", "webp": "image/webp"}.get(path.lower().rsplit(".", 1)[-1], "image/jpeg") \
+        if is_image else "video/mp4"
+    f = client.wait_active(client.upload(path, mime))
 
     def ask(prompt: str) -> dict:
+        if is_image:   # post gambar: prompt asal ditulis untuk video
+            prompt = ("PENTING: ini ialah SATU GAMBAR (post gambar), bukan video. Di mana arahan menyebut 'video', "
+                      "anggap ia merujuk kepada gambar ini.\n\n" + prompt.replace("Tonton video ini", "Lihat gambar ini"))
         return client.generate_json(f, prompt)
 
     # Pilihan: Claude tulis ayat (Gemini terangkan video), Gemini jadi sandaran jika Claude gagal

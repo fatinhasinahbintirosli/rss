@@ -224,3 +224,64 @@ def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: b
         if want_text:
             upload_path, info["video_text"] = video_text.apply(path, overlay_data, caps or [], manual=manual, log=log)
         return api.upload(upload_path), info
+
+
+# ------------------------------------------------------------------ post gambar (Video Link)
+def finalize_image(path: str, posts: list[dict], targets: list[dict], api, *, brand: bool = False,
+                   overlay_data: dict | None = None, want_text: bool = False, caps: list[str] | None = None,
+                   manual: str = "", log=print) -> tuple[str, dict]:
+    """Sama seperti finalize(), tetapi untuk gambar (Pillow, serta-merta). Pulangkan (url gambar utama, info)."""
+    from PIL import Image
+    info: dict = {}
+    base = Image.open(path).convert("RGBA")
+    w, h = base.size
+    text_layer = None
+    if want_text:
+        p = video_text.plan(overlay_data, caps or [], manual)
+        if not p.get("skip") and brand and p.get("position") == "atas":
+            p = {**p, "skip": "tulisan perlu di atas tetapi bertembung dengan logo"}
+        info["video_text"] = p
+        if p.get("skip"):
+            log(f"   tulisan atas gambar dilangkau: {p['skip']}")
+        else:
+            png = os.path.splitext(path)[0] + "_text.png"
+            bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png, scale=video_text.text_scale(w, h))
+            text_layer = (Image.open(png), max(0, (w - bw) // 2), video_text.overlay_y(p["position"], h, bh))
+            log(f"   tulisan atas gambar ({p['position']}): {p['text']} {p.get('emoji', '')}".rstrip())
+
+    def save(img, name: str) -> str:
+        out = os.path.splitext(path)[0] + f"_{name}.jpg"
+        img.convert("RGB").save(out, "JPEG", quality=93)
+        return out
+
+    with_text = base.copy()
+    if text_layer:
+        with_text.alpha_composite(text_layer[0], (text_layer[1], text_layer[2]))
+    if not brand:
+        return api.upload(save(with_text, "final") if text_layer else path, "image/jpeg"), info
+    try:
+        pinfo = page_info(api, log)
+        names = {str(t["page_id"]): t.get("page_name") or "" for t in targets}
+        urls: dict[str, str] = {}
+        for post in posts:
+            pid = str(post["pageId"])
+            meta = pinfo.get(pid, {})
+            name = meta.get("name") or names.get(pid, "")
+            pic = _download_picture(pid, meta.get("picture", ""))
+            key = hashlib.md5(f"{name}|{pic}".encode()).hexdigest()[:10]
+            if key not in urls:
+                bpng = os.path.splitext(path)[0] + f"_brand_{pid}.png"
+                x, y, _, _ = brand_png(name, pic, w, h, bpng)
+                img = with_text.copy()
+                img.alpha_composite(Image.open(bpng), (x, y))
+                urls[key] = api.upload(save(img, f"brand_{pid}"), "image/jpeg")
+            post["videoUrl"] = urls[key]
+        info["branding"] = {"pages": len(posts), "videos": len(urls)}
+        log(f"   logo & nama page: {len(urls)} gambar untuk {len(posts)} page")
+        return posts[0]["videoUrl"], info
+    except Exception as e:  # noqa: BLE001
+        log(f"   logo & nama page gagal ({str(e)[:150]}) → gambar tanpa logo digunakan")
+        for post in posts:
+            post.pop("videoUrl", None)
+        info["branding"] = {"error": str(e)[:200]}
+        return api.upload(save(with_text, "final") if text_layer else path, "image/jpeg"), info

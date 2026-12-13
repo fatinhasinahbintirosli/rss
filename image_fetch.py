@@ -1,0 +1,178 @@
+"""Video Link: ambil GAMBAR dari post (Facebook, Threads, Instagram, laman berita, pautan gambar terus).
+
+Digunakan hanya bila pautan bukan video. Jika halaman sebenarnya ada video, NotImage dibangkitkan supaya
+ralat video asal dilaporkan (elak tersalah post gambar kecil/thumbnail sebuah video).
+"""
+from __future__ import annotations
+
+import html
+import os
+import re
+
+import requests
+
+VIDEO_URL = re.compile(r"/reel/|/reels/|/videos?/|/watch|[?&]v=\d|/share/[rv]/|youtu\.?be|tiktok\.com/.+/video/|/shorts/", re.I)
+
+
+class NotImage(Exception):
+    """Pautan ini bukan post gambar (atau gambar tidak ditemui)."""
+
+
+def _lr():
+    import link_relay
+    return link_relay
+
+
+def _session(cookiefile: str = "") -> requests.Session:
+    s = requests.Session()
+    s.headers.update({"User-Agent": _lr().UA, "Accept-Language": "ms,en;q=0.8"})
+    files = [f for f in (os.environ.get("THREADS_COOKIES_FILE", ""), cookiefile) if f]
+    if files:
+        import fb_reels_rss as fbr
+        for f in files:
+            for c in fbr._netscape_cookies(f):
+                s.cookies.set(c["name"], c["value"], domain=c["domain"], path=c.get("path", "/"))
+    return s
+
+
+def _key(u: str) -> str:
+    return re.split(r"[?#]", u.replace("\\/", "/"))[0].rsplit("/", 1)[-1]
+
+
+def _unescape(u: str) -> str:
+    u = u.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+    return html.unescape(u)
+
+
+def threads_images(text: str) -> list[str]:
+    """Setiap "image_versions2" = satu gambar; calon pertama ialah saiz terbesar."""
+    out, keys = [], set()
+    for m in re.finditer(r'"image_versions2"\s*:\s*\{\s*"candidates"\s*:\s*\[(.*?)\]', text, re.S):
+        u = re.search(r'"url"\s*:\s*"(https?:[^"]+)"', m.group(1))
+        if not u:
+            continue
+        img = _unescape(u.group(1))
+        if _key(img) not in keys:
+            keys.add(_key(img))
+            out.append(img)
+    return out
+
+
+def _meta(text: str, prop: str) -> str:
+    m = re.search(rf'<meta[^>]+(?:property|name)=["\']{re.escape(prop)}["\'][^>]+content=["\']([^"\']+)', text, re.I) or \
+        re.search(rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']{re.escape(prop)}["\']', text, re.I)
+    return html.unescape(m.group(1)) if m else ""
+
+
+def _browser_images(url: str, cookiefile: str, proxy: str) -> tuple[list[str], str, bool]:
+    """Buka halaman dalam Chromium (dengan cookies jika ada). Pulangkan (gambar besar ikut urutan, tajuk, ada_video)."""
+    from playwright.sync_api import sync_playwright
+    lr = _lr()
+    with sync_playwright() as p:
+        launch = {"headless": True}
+        if proxy:
+            launch["proxy"] = {"server": proxy}
+        browser = p.chromium.launch(**launch)
+        ctx = browser.new_context(user_agent=lr.UA, viewport={"width": 1280, "height": 1600}, locale="ms-MY")
+        files = [f for f in (os.environ.get("THREADS_COOKIES_FILE", ""), cookiefile) if f]
+        if files:
+            import fb_reels_rss as fbr
+            try:
+                ctx.add_cookies([c for f in files for c in fbr._netscape_cookies(f)])
+            except Exception:  # noqa: BLE001
+                pass
+        page = ctx.new_page()
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(6000)
+        try:
+            page.keyboard.press("Escape")
+        except Exception:  # noqa: BLE001
+            pass
+        info = page.evaluate("""() => {
+            const og = (p) => (document.querySelector(`meta[property="${p}"]`) || {}).content || '';
+            const imgs = Array.from(document.images)
+              .filter((i) => i.naturalWidth >= 400 && i.naturalHeight >= 250 && /^https?:/.test(i.currentSrc || i.src))
+              .map((i) => i.currentSrc || i.src);
+            const vids = Array.from(document.querySelectorAll('video')).filter((v) => v.offsetWidth >= 300).length;
+            return { imgs, title: og('og:title') || og('og:description') || document.title || '', og: og('og:image'),
+                     ogVideo: og('og:video') || og('og:video:url'), vids, html: document.documentElement.outerHTML.slice(0, 3000000) };
+        }""")
+        browser.close()
+    imgs = list(info.get("imgs") or [])
+    if info.get("og") and not imgs:
+        imgs.append(info["og"])
+    if "threads." in url:
+        imgs = threads_images(info.get("html") or "") or imgs
+    has_video = bool(info.get("ogVideo")) or (info.get("vids") or 0) > 0 or \
+        ("threads." in url and bool(lr.page_video_list(info.get("html") or "")))
+    seen, out = set(), []
+    for u in imgs:
+        if _key(u) not in seen:
+            seen.add(_key(u))
+            out.append(u)
+    return out, info.get("title") or "", has_video
+
+
+def find_images(url: str, cookiefile: str = "", proxy: str = "") -> tuple[list[str], str]:
+    """Senarai gambar dalam post (urutan asal) dan tajuk/caption."""
+    lr = _lr()
+    if VIDEO_URL.search(url):
+        raise NotImage("pautan video")
+    s = _session(cookiefile)
+    # Pautan terus ke fail gambar
+    try:
+        h = s.get(url, timeout=30, stream=True)
+        ctype = h.headers.get("content-type", "")
+        if ctype.startswith("image/"):
+            return [url], ""
+        text = h.text if ctype.startswith("text/html") else ""
+    except requests.RequestException:
+        text = ""
+    if "threads." in url:
+        for page in lr.threads_candidates(url):
+            try:
+                t = s.get(page, timeout=30).text
+            except requests.RequestException:
+                continue
+            if lr.page_video_list(t):
+                raise NotImage("post Threads ini ada video")
+            imgs = threads_images(t)
+            if imgs:
+                return imgs, _meta(t, "og:description") or _meta(t, "og:title")
+    elif text and "facebook.com" not in url:
+        if _meta(text, "og:video") or _meta(text, "og:video:url"):
+            raise NotImage("halaman ada video")
+        og = _meta(text, "og:image")
+        if og:
+            return [og], _meta(text, "og:description") or _meta(text, "og:title")
+    imgs, title, has_video = _browser_images(url, cookiefile, proxy)
+    if has_video:
+        raise NotImage("halaman ada video")
+    if not imgs:
+        raise NotImage("tiada gambar ditemui")
+    return imgs, title
+
+
+def fetch_image(url: str, outdir: str, cookiefile: str = "", proxy: str = "", index: int = 0) -> dict:
+    """Muat turun gambar ke-N dari post. Pulangkan {path, title, description, thumb, kind='image', width, height}."""
+    from PIL import Image
+    lr = _lr()
+    if not index:
+        url, index = lr.split_video_index(url)
+    url = lr.resolve_threads_share(url, cookiefile)
+    imgs, title = find_images(url, cookiefile, proxy)
+    src = lr.pick_nth(imgs, index, "gambar")
+    r = _session(cookiefile).get(src, timeout=60)
+    if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/"):
+        raise lr.DownloadError(f"Gambar tidak dapat dimuat turun ({r.status_code}).")
+    raw = os.path.join(outdir, "image_src")
+    with open(raw, "wb") as f:
+        f.write(r.content)
+    img = Image.open(raw).convert("RGB")
+    if min(img.size) < 200:
+        raise lr.DownloadError("Gambar terlalu kecil (bukan gambar post sebenar).")
+    path = os.path.join(outdir, "image.jpg")
+    img.save(path, "JPEG", quality=95)
+    title = re.sub(r"\s+", " ", title or "").strip()
+    return {"path": path, "title": title[:300], "description": title, "thumb": src, "kind": "image",
+            "width": img.width, "height": img.height}
