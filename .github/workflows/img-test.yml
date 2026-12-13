@@ -1,0 +1,30 @@
+name: Ujian gambar (sementara)
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: |
+          pip install -q -r requirements.txt
+          python -m playwright install --with-deps chromium >/dev/null
+      - env:
+          THREADS_COOKIES: ${{ secrets.THREADS_COOKIES }}
+        run: |
+          printf '%s' "$THREADS_COOKIES" > tc.txt
+          THREADS_COOKIES_FILE=tc.txt python - <<'PY'
+          import tempfile, image_fetch
+          for u in ["https://en.wikipedia.org/wiki/Kuala_Lumpur", "https://www.threads.com/@xtra_my/post/DfjyRI1lvRt",
+                    "https://www.facebook.com/reel/1668785504625598"]:
+              with tempfile.TemporaryDirectory() as td:
+                  try:
+                      v = image_fetch.fetch_image(u, td)
+                      print("IMG", u, v["width"], v["height"], v["title"][:60])
+                  except image_fetch.NotImage as e:
+                      print("NOTIMAGE", u, e)
+                  except Exception as e:
+                      print("ERR", u, type(e).__name__, str(e)[:150])
+          PY
