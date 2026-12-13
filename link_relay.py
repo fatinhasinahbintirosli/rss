@@ -136,6 +136,7 @@ def resolve_threads_share(url: str, cookiefile: str = "") -> str:
         except Exception:
             pass
     try:
+        ensure_chromium()
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)

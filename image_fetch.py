@@ -72,8 +72,9 @@ def _meta(text: str, prop: str) -> str:
 
 def _browser_images(url: str, cookiefile: str, proxy: str, use_cookies: bool = True) -> tuple[list[str], str, bool]:
     """Buka halaman dalam Chromium (dengan cookies jika ada). Pulangkan (gambar besar ikut urutan, tajuk, ada_video)."""
-    from playwright.sync_api import sync_playwright
     lr = _lr()
+    lr.ensure_chromium()                       # pelayar dipasang hanya bila perlu
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         launch = {"headless": True}
         if proxy:
