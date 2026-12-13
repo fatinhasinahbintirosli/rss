@@ -44,6 +44,12 @@ def _unescape(u: str) -> str:
     return html.unescape(u)
 
 
+def has_video_data(text: str) -> bool:
+    """Data halaman Meta (Threads/Instagram/Facebook) menunjukkan post ini VIDEO."""
+    return bool(re.search(r'"video_versions"\s*:\s*\[\s*\{|"media_type"\s*:\s*2\b|"is_video"\s*:\s*true|"playable_url"', text)) \
+        or bool(_lr().page_video_list(text))
+
+
 def threads_images(text: str) -> list[str]:
     """Setiap "image_versions2" = satu gambar; calon pertama ialah saiz terbesar."""
     out, keys = [], set()
@@ -95,16 +101,16 @@ def _browser_images(url: str, cookiefile: str, proxy: str) -> tuple[list[str], s
               .map((i) => i.currentSrc || i.src);
             const vids = Array.from(document.querySelectorAll('video')).filter((v) => v.offsetWidth >= 300).length;
             return { imgs, title: og('og:title') || og('og:description') || document.title || '', og: og('og:image'),
-                     ogVideo: og('og:video') || og('og:video:url'), vids, html: document.documentElement.outerHTML.slice(0, 3000000) };
+                     ogVideo: og('og:video') || og('og:video:url'), vids };
         }""")
+        info["html"] = page.content()          # penuh (tanpa had saiz) untuk kesan video dalam data halaman
         browser.close()
     imgs = list(info.get("imgs") or [])
     if info.get("og") and not imgs:
         imgs.append(info["og"])
     if "threads." in url:
         imgs = threads_images(info.get("html") or "") or imgs
-    has_video = bool(info.get("ogVideo")) or (info.get("vids") or 0) > 0 or \
-        ("threads." in url and bool(lr.page_video_list(info.get("html") or "")))
+    has_video = bool(info.get("ogVideo")) or (info.get("vids") or 0) > 0 or has_video_data(info.get("html") or "")
     seen, out = set(), []
     for u in imgs:
         if _key(u) not in seen:
@@ -134,7 +140,7 @@ def find_images(url: str, cookiefile: str = "", proxy: str = "") -> tuple[list[s
                 t = s.get(page, timeout=30).text
             except requests.RequestException:
                 continue
-            if lr.page_video_list(t):
+            if has_video_data(t):
                 raise NotImage("post Threads ini ada video")
             imgs = threads_images(t)
             if imgs:

@@ -3,23 +3,27 @@ on: workflow_dispatch
 jobs:
   t:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: pip install -q -r requirements.txt
+      - run: |
+          pip install -q -r requirements.txt
+          python -m playwright install --with-deps chromium >/dev/null
       - env:
           THREADS_COOKIES: ${{ secrets.THREADS_COOKIES }}
         run: |
           printf '%s' "$THREADS_COOKIES" > tc.txt
           THREADS_COOKIES_FILE=tc.txt python - <<'PY'
-          import re, image_fetch, link_relay as lr
-          s = image_fetch._session()
-          for page in lr.threads_candidates("https://www.threads.com/@xtra_my/post/DfjyRI1lvRt"):
-              t = s.get(page, timeout=30).text
-              print("PAGE", page, len(t))
-              for pat in [r'"video_versions"\s*:\s*\[\s*\{', r'"video_versions"\s*:\s*null', r'"media_type"\s*:\s*\d', r'"has_audio"', r'\.mp4', r'image_versions2', r'"is_video"', r'og:video', r'"product_type"\s*:\s*"\w+"', r'<video']:
-                  ms = re.findall(pat, t)
-                  print("  ", pat, len(ms), sorted(set(ms))[:4] if len(ms) < 50 else "")
+          import tempfile, image_fetch
+          for u in ["https://www.threads.com/@xtra_my/post/DfjyRI1lvRt", "https://www.threads.com/@meloditerhangat/post/DfeNqEWE4lM"]:
+              with tempfile.TemporaryDirectory() as td:
+                  try:
+                      v = image_fetch.fetch_image(u, td)
+                      print("IMG", u, v["width"], v["height"])
+                  except image_fetch.NotImage as e:
+                      print("NOTIMAGE", u, e)
+                  except Exception as e:
+                      print("ERR", u, type(e).__name__, str(e)[:150])
           PY
