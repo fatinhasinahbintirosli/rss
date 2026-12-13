@@ -175,7 +175,7 @@ def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: b
                 log("   tulisan atas video dilangkau: video sudah ada tulisan di bawah, dan bahagian atas untuk logo")
             else:
                 png = os.path.splitext(path)[0] + "_text.png"
-                bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png)
+                bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png, scale=video_text.text_scale(w, h))
                 text_ov = (png, max(0, (w - bw) // 2), video_text.overlay_y(p["position"], h, bh))
                 log(f"   tulisan atas video (bawah): {p['text']} {p.get('emoji', '')}".rstrip())
         pinfo = page_info(api, log)

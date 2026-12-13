@@ -217,11 +217,20 @@ def _balanced(draw, text: str, font, max_w: int) -> list[str]:
     return lines
 
 
-def render_png(text: str, emoji: str, width: int, out: str) -> tuple[int, int]:
-    """Lukis tulisan (setiap baris dalam kotak kuning sendiri, emoji di baris akhir). Pulangkan (lebar, tinggi)."""
+LANDSCAPE_TEXT_SCALE = float(os.environ.get("VIDEO_TEXT_LANDSCAPE_SCALE", "0.5"))
+
+
+def text_scale(w: int, h: int) -> float:
+    """Video melintang: tulisan kuning 50% saiz biasa (video menegak kekal 100%)."""
+    return LANDSCAPE_TEXT_SCALE if w > h else 1.0
+
+
+def render_png(text: str, emoji: str, width: int, out: str, scale: float = 1.0) -> tuple[int, int]:
+    """Lukis tulisan (setiap baris dalam kotak kuning sendiri, emoji di baris akhir). Pulangkan (lebar, tinggi).
+    scale: saiz tulisan berbanding biasa (cth. 0.5 untuk video melintang)."""
     from PIL import Image, ImageDraw
     max_w = int(width * 0.86)
-    size = max(18, int(width * 0.068))
+    size = max(18, int(width * 0.068 * scale))
     probe = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
     while True:
         font = _font(size)
@@ -285,7 +294,7 @@ def burn(path: str, text: str, emoji: str = "", position: str = "bawah") -> str:
     if not w or not h:
         raise RuntimeError("saiz video tidak diketahui")
     png = os.path.splitext(path)[0] + "_text.png"
-    bw, bh = render_png(text, emoji, w, png)
+    bw, bh = render_png(text, emoji, w, png, scale=text_scale(w, h))
     x, y = max(0, (w - bw) // 2), overlay_y(position, h, bh)
     out = os.path.splitext(path)[0] + "_text.mp4"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-i", png, "-filter_complex",
