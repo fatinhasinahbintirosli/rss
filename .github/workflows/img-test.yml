@@ -15,16 +15,20 @@ jobs:
           THREADS_COOKIES: ${{ secrets.THREADS_COOKIES }}
         run: |
           printf '%s' "$THREADS_COOKIES" > tc.txt
-          THREADS_COOKIES_FILE=tc.txt python - <<'PY'
-          import tempfile, image_fetch
-          for u in ["https://www.threads.com/@xtra_my/post/DfjyRI1lvRt", "https://www.threads.com/@meloditerhangat/post/DfeNqEWE4lM",
-                    "https://en.wikipedia.org/wiki/Kuala_Lumpur"]:
-              with tempfile.TemporaryDirectory() as td:
-                  try:
-                      v = image_fetch.fetch_image(u, td)
-                      print("IMG", u, v["width"], v["height"])
-                  except image_fetch.NotImage as e:
-                      print("NOTIMAGE", u, e)
-                  except Exception as e:
-                      print("ERR", u, type(e).__name__, str(e)[:150])
+          python - <<'PY'
+          import time, link_relay as lr, fb_reels_rss as fbr
+          from playwright.sync_api import sync_playwright
+          ck = fbr._netscape_cookies("tc.txt")
+          exp = [c.get("expires") for c in ck if c["name"] == "sessionid"]
+          print("SESSIONID", bool(exp), "luput:", time.strftime("%Y-%m-%d", time.gmtime(float(exp[0]))) if exp and exp[0] else "-")
+          u = "https://www.threads.com/@xtra_my/post/DfjyRI1lvRt"
+          with sync_playwright() as p:
+              b = p.chromium.launch(headless=True)
+              for label, cookies in [("TANPA cookies", []), ("DENGAN cookies", ck)]:
+                  ctx = b.new_context(user_agent=lr.UA)
+                  if cookies: ctx.add_cookies(cookies)
+                  pg = ctx.new_page(); pg.goto(u, wait_until="domcontentloaded", timeout=60000); pg.wait_for_timeout(6000)
+                  print(label, "->", pg.url, "|", pg.inner_text("body")[:120].replace("\n", " "))
+                  ctx.close()
+              b.close()
           PY
