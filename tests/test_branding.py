@@ -76,3 +76,12 @@ def test_brand_png_fits_long_name(tmp_path):
     Image.new("RGB", (200, 200), (200, 30, 30)).save(pic)
     x, y, w, h = branding.brand_png("Nama Page Yang Sangat Sangat Panjang Untuk Diuji", pic, 720, 1280, str(tmp_path / "b.png"))
     assert x + w <= 720 and y > 1280 * 0.05
+
+
+def test_landscape_brand_is_60_percent(tmp_path):
+    from PIL import Image
+    pic = str(tmp_path / "dp.png")
+    Image.new("RGB", (200, 200), (200, 30, 30)).save(pic)
+    _, _, _, h_portrait = branding.brand_png("Kaki Viral Media", pic, 1280, 2276, str(tmp_path / "p.png"))
+    _, _, _, h_land = branding.brand_png("Kaki Viral Media", pic, 1280, 720, str(tmp_path / "l.png"))
+    assert abs(h_land / h_portrait - 0.6) < 0.05

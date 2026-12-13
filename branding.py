@@ -21,6 +21,7 @@ import requests
 import video_text
 
 LOGO_W = 0.13        # saiz logo: 13% lebar video
+LANDSCAPE_SCALE = float(os.environ.get("BRAND_LANDSCAPE_SCALE", "0.6"))   # video melintang: logo & nama 60% saiz biasa
 LEFT = 0.04          # jarak dari kiri
 TOP = 0.085          # jarak dari atas (8.5% tinggi video)
 RING = (255, 255, 255, 255)
@@ -88,7 +89,8 @@ def circle_logo(path: str, size: int):
 def brand_png(name: str, picture: str, video_w: int, video_h: int, out: str) -> tuple[int, int, int, int]:
     """Lukis logo + nama page. Pulangkan (x, y, lebar, tinggi) untuk overlay."""
     from PIL import Image, ImageDraw, ImageFilter
-    L = max(40, int(video_w * LOGO_W))
+    scale = LANDSCAPE_SCALE if video_w > video_h else 1.0
+    L = max(32, int(video_w * LOGO_W * scale))
     x0, y0 = int(video_w * LEFT), int(video_h * TOP)
     logo = circle_logo(picture, L) if picture else None
     gap = int(L * 0.18) if logo else 0
