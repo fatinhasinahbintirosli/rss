@@ -351,7 +351,9 @@ def _fresh_reel(url: str):
 NEVER_POST = {"visual_nudity_sexual", "visual_minor_safety", "visual_graphic_violence", "visual_self_harm",
               "visual_drugs", "text_adult_sexual", "text_self_harm", "text_drugs",
               # Penapis tambahan pengguna: dera kanak-kanak, senjata, carutan berat, darah, dera haiwan
-              "visual_child_abuse", "visual_weapons", "text_severe_profanity", "visual_blood", "visual_animal_abuse"}
+              "visual_child_abuse", "visual_weapons", "text_severe_profanity", "visual_blood", "visual_animal_abuse",
+              # Sentiasa: video ada kanak-kanak / bayi
+              "child_block"}
 
 
 def checker_layers(settings: Settings) -> tuple[int, ...]:
@@ -461,6 +463,29 @@ def custom_findings(report, item: dict, terms: list[str]) -> list:
     return out
 
 
+CHILD_TEXT_WORDS = ["bayi", "kanak-kanak"]   # Melayu sahaja: "baby" sering panggilan manja dalam lagu/ucapan
+
+
+def child_findings(report, item: dict) -> list:
+    """SENTIASA AKTIF (semua profile): video yang ada kanak-kanak/bayi tidak boleh dipost. Kod 'child_block' ada dalam
+    NEVER_POST, jadi butang Lulus pun ditolak."""
+    out = []
+    l3 = next((lr for lr in report.layers if lr.layer == 3), None)
+    data = l3.data if l3 else {}
+    hit = find_terms((item.get("caption") or "") + " " + (data.get("speech_text") or ""), CHILD_TEXT_WORDS)
+    if hit:
+        out.append(Finding(layer=3, severity=BLOCK, code="child_block:text",
+                           message="Kata kanak-kanak/bayi dalam caption atau suara video.", evidence=", ".join(hit)))
+    for h in data.get("custom_hits") or []:
+        if str(h.get("term") or "").strip().lower() in ("kanak-kanak", "bayi"):
+            t = h.get("t")
+            out.append(Finding(layer=3, severity=BLOCK, code="child_block:visual",
+                               message=f"Kanak-kanak/bayi dikesan ({h.get('source') or 'video'}).",
+                               timestamps=[float(t)] if isinstance(t, (int, float)) else [],
+                               evidence=str(h.get("evidence") or "")[:160]))
+    return out
+
+
 def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, state: dict, api: Postolab,
                  checker=check_video, ask_factory=gemini_ask_factory, log=print, cache: dict | None = None) -> dict:
     rec = {"source": item["source"], "at": dt.datetime.now(dt.timezone.utc).isoformat(), "reasons": []}
@@ -469,6 +494,11 @@ def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, st
                and (cfg.target_ids is None or str(p["page_id"]) in cfg.target_ids)]
     if not targets:
         rec.update(status="skipped", summary="Tiada Page sasaran (semua dikecualikan).")
+        return rec
+
+    child_hit = find_terms(item.get("caption") or "", CHILD_TEXT_WORDS)   # kanak-kanak/bayi: sentiasa disekat
+    if child_hit:
+        rec.update(status="skipped", summary="Dilangkau: caption sebut kanak-kanak/bayi (" + ", ".join(child_hit) + ").")
         return rec
 
     if cfg.blocked_terms:                          # semak caption asal dahulu (sebelum muat turun, jimat kos)
@@ -504,6 +534,9 @@ def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, st
             extra_hits = custom_findings(report, item, cfg.blocked_terms)
             if extra_hits and report.layers:
                 report.layers[0].findings.extend(extra_hits)
+        child_hits = child_findings(report, item)
+        if child_hits and report.layers:
+            report.layers[0].findings.extend(child_hits)
         accepted = []
         for f in report.findings:
             if f.code.split(":")[0] in cfg.force_block:
