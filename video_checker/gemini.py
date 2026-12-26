@@ -30,6 +30,8 @@ BASE = "https://generativelanguage.googleapis.com"
 # Unsur/kata dilarang pilihan pengguna (diisi oleh postolab_relay daripada tetapan profile Auto Reels).
 CUSTOM_TERMS: list[str] = []
 GLOSSARY = {
+    "kanak-kanak": "a child or baby, see definition below",
+    "bayi": "a baby or infant, see definition below",
     "peluk": "people hugging or embracing",
     "cium": "kissing",
     "pelacur": "prostitution / a prostitute or sex worker",
@@ -37,11 +39,35 @@ GLOSSARY = {
     "bercucuk tanam": "sexual intercourse (euphemism)",
 }
 
+# Peraturan SENTIASA AKTIF: video yang ada kanak-kanak / bayi tidak boleh dipost (semua profile, Auto Reels dan Video Link).
+ALWAYS_TERMS = ["kanak-kanak", "bayi"]
+CHILD_DEF = ("any real human child, toddler, baby or infant (looks younger than about 13) shown at ANY time, even briefly, "
+             "in the background, in a crowd, or in a photo or screen inside the video, or a baby or child clearly heard "
+             "crying or speaking. Cartoons, animation, dolls and toys do not count. If you are unsure because the person is "
+             "brief, far away or blurry, report it.")
+CHILD_ONLY_PROMPT = f"""You are checking a video before it is posted on Malaysian Facebook Pages. The page owner NEVER wants
+a video that contains a child or a baby. Watch the whole video and listen to the audio.
+Answer child_present = true if the video contains: {CHILD_DEF}
+Return JSON only: {{"child_present": true, "evidence": "short reason in Bahasa Melayu", "t": 12.0}}
+Use child_present = false (and t = null) only when you are confident there is no child or baby."""
+
+def check_children(path: str, settings: Settings, client: "GeminiClient | None" = None) -> dict:
+    """Semakan khusus kanak-kanak/bayi (Video Link). Gagal → lempar ralat; pemanggil patut anggap SEKAT."""
+    client = client or GeminiClient(settings.gemini_api_key, settings.gemini_model)
+    f = client.upload(path)
+    try:
+        f = client.wait_active(f)
+        data = client.generate_json(f, CHILD_ONLY_PROMPT)
+    finally:
+        client.delete(f)
+    if not isinstance(data, dict):
+        raise GeminiError("Jawapan Gemini tidak sah untuk semakan kanak-kanak")
+    return {"child": data.get("child_present") is True, "evidence": str(data.get("evidence", ""))[:200],
+            "t": _ts(data.get("t"))}
+
 
 def _custom_prompt() -> str:
-    terms = [t for t in CUSTOM_TERMS if t]
-    if not terms:
-        return ""
+    terms = ALWAYS_TERMS + [t for t in CUSTOM_TERMS if t and t not in ALWAYS_TERMS]
     lines = "\n".join(f'- "{t}"' + (f" ({GLOSSARY[t]})" if t in GLOSSARY else "") for t in terms)
     return f"""
 
@@ -51,7 +77,8 @@ a hug or a kiss on screen counts even if nobody says the word). Terms:
 {lines}
 Add a top-level JSON key "custom_hits" (empty list if none): [{{"term": "<term exactly as listed above>",
 "source": "visual|speech|screen|caption", "t": 3.0, "evidence": "short reason in Bahasa Melayu"}}].
-Report only clear occurrences, not vague similarities."""
+Report only clear occurrences, not vague similarities.
+For "kanak-kanak" and "bayi" use this definition and be STRICT: {CHILD_DEF}"""
 
 
 class GeminiError(RuntimeError):
