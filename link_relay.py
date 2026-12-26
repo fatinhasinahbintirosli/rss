@@ -771,26 +771,6 @@ def process_link(item: dict, pc: dict, pages: list[dict], settings: Settings, hi
                 rec["error"] = "Dilangkau: video ada kanak-kanak/bayi (" + str(_ch.get("evidence") or "")[:120] + "). Tidak dipost."
                 rec["detail"]["child_block"] = {"evidence": _ch.get("evidence"), "t": _ch.get("t")}
                 return rec
-        # Sentiasa: video ada kanak-kanak/bayi TIDAK dipost (gagal-tutup: jika semakan gagal, tidak dipost)
-        if not is_image:
-            try:
-                import video_checker.gemini as _gem
-                import postolab_relay as _pr
-                _txt = " ".join(str(x or "") for x in (v.get("title"), v.get("description"), item.get("caption")))
-                _th = _pr.find_terms(_txt, ["bayi", "kanak-kanak"])
-                if _th:
-                    rec["error"] = "Dilangkau: tajuk/keterangan sebut kanak-kanak/bayi (" + ", ".join(_th) + "). Tidak dipost."
-                    rec["detail"]["child_block"] = {"text": _th}
-                    return rec
-                log("   semak kanak-kanak/bayi…")
-                _ch = _gem.check_children(v["path"], settings)
-            except Exception as e:
-                rec["error"] = f"Semakan kanak-kanak/bayi gagal ({str(e)[:160]}). Video TIDAK dipost; cuba semula kemudian."
-                return rec
-            if _ch.get("child"):
-                rec["error"] = "Dilangkau: video ada kanak-kanak/bayi (" + str(_ch.get("evidence") or "")[:120] + "). Tidak dipost."
-                rec["detail"]["child_block"] = {"evidence": _ch.get("evidence"), "t": _ch.get("t")}
-                return rec
         if item.get("remove_music") and not is_image:
             log("   buang muzik, kekal suara…")
             v["path"] = music_remover(v["path"])
