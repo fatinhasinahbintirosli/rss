@@ -81,6 +81,7 @@ class Cfg:
         self.caption_original = "off"           # salin caption asal: off | append (bawah caption AI) | only (tanpa AI)
         self.video_text = False                 # tulisan atas video (AI tulis, kotak kuning)
         self.branding = False                   # logo (gambar profil) + nama page di kiri atas, setiap page
+        self.video_subtext = None               # tulisan kecil bawah kotak kuning (None = "Part 2 di komen", "" = tiada)
         self.isolate_voice = False              # video TikTok: buang muzik, kekal suara (Demucs)
         self.blocked_terms: list[str] = []      # unsur/kata dilarang (profile): video yang ada unsur ini tidak diambil
         self.comment_text = None                # komen pertama (teks template), None = tiada
@@ -477,6 +478,8 @@ def child_findings(report, item: dict) -> list:
         out.append(Finding(layer=3, severity=BLOCK, code="child_block:text",
                            message="Kata kanak-kanak/bayi dalam caption atau suara video.", evidence=", ".join(hit)))
     for h in data.get("custom_hits") or []:
+        if str(h.get("source") or "").strip().lower() == "speech":
+            continue                       # suara budak-budak sahaja (tidak kelihatan) dibenarkan
         if str(h.get("term") or "").strip().lower() in ("kanak-kanak", "bayi"):
             t = h.get("t")
             out.append(Finding(layer=3, severity=BLOCK, code="child_block:visual",
@@ -619,9 +622,11 @@ def process_reel(item: dict, pages: list[dict], cfg: Cfg, settings: Settings, st
                                                    "message": p["message"], "when": "(dry run)"} for p in posts])
             return rec
         import branding
+        import video_text as _vt
         video_url, binfo = branding.finalize(path, posts, targets, api, brand=cfg.branding,
                                              overlay_data=(overlay or {}).get("data"), want_text=overlay is not None,
-                                             caps=caps, log=log)
+                                             caps=caps, log=log,
+                                             subtext=_vt.subtext_for(cfg.video_subtext, bool(cfg.comment_text)))
         rec.update({k: v for k, v in binfo.items() if k in ("video_text", "branding")})
 
     res = api.schedule(video_url, item.get("sid") or item["id"], posts, cfg.profile, cfg.stagger, cfg.slots,
@@ -675,6 +680,7 @@ def profile_cfg(base: Cfg, name: str, gl: dict, pc: dict, rows: dict, templates:
     c.caption_original = pc.get("caption_original") if pc.get("caption_original") in ("append", "only") else "off"
     c.video_text = pc.get("video_text") is True
     c.branding = pc.get("branding") is True
+    c.video_subtext = pc.get("video_subtext") if isinstance(pc.get("video_subtext"), str) else None
     c.isolate_voice = pc.get("tiktok_isolate_voice") is True
     c.blocked_terms = clean_terms(pc.get("blocked_terms"))
     tpl = next((t for t in templates or [] if t.get("id") and t.get("id") == pc.get("comment_id")), None)

@@ -145,7 +145,7 @@ def compose(path: str, overlays: list[tuple[str, int, int]], out: str) -> str:
 # ------------------------------------------------------------------ aliran utama
 def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: bool = False,
              overlay_data: dict | None = None, want_text: bool = False, caps: list[str] | None = None,
-             manual: str = "", log=print, max_seconds: int = 900) -> tuple[str, dict]:
+             manual: str = "", log=print, max_seconds: int = 900, subtext: str = "") -> tuple[str, dict]:
     """Sediakan video untuk upload. Pulangkan (video_url utama, info).
 
     Tanpa logo: satu video untuk semua page (tulisan atas video jika diminta).
@@ -155,7 +155,7 @@ def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: b
     if not brand:
         upload_path = path
         if want_text:
-            upload_path, info["video_text"] = video_text.apply(path, overlay_data, caps or [], manual=manual, log=log)
+            upload_path, info["video_text"] = video_text.apply(path, overlay_data, caps or [], manual=manual, log=log, subtext=subtext)
         return api.upload(upload_path), info
 
     started = time.time()
@@ -175,7 +175,7 @@ def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: b
                 log("   tulisan atas video dilangkau: video sudah ada tulisan di bawah, dan bahagian atas untuk logo")
             else:
                 png = os.path.splitext(path)[0] + "_text.png"
-                bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png, scale=video_text.text_scale(w, h))
+                bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png, scale=video_text.text_scale(w, h), subtext=subtext)
                 text_ov = (png, max(0, (w - bw) // 2), video_text.overlay_y(p["position"], h, bh))
                 log(f"   tulisan atas video (bawah): {p['text']} {p.get('emoji', '')}".rstrip())
         pinfo = page_info(api, log)
@@ -222,14 +222,14 @@ def finalize(path: str, posts: list[dict], targets: list[dict], api, *, brand: b
         info["branding"] = {"error": str(e)[:200]}
         upload_path = path
         if want_text:
-            upload_path, info["video_text"] = video_text.apply(path, overlay_data, caps or [], manual=manual, log=log)
+            upload_path, info["video_text"] = video_text.apply(path, overlay_data, caps or [], manual=manual, log=log, subtext=subtext)
         return api.upload(upload_path), info
 
 
 # ------------------------------------------------------------------ post gambar (Video Link)
 def finalize_image(path: str, posts: list[dict], targets: list[dict], api, *, brand: bool = False,
                    overlay_data: dict | None = None, want_text: bool = False, caps: list[str] | None = None,
-                   manual: str = "", log=print) -> tuple[str, dict]:
+                   manual: str = "", log=print, subtext: str = "") -> tuple[str, dict]:
     """Sama seperti finalize(), tetapi untuk gambar (Pillow, serta-merta). Pulangkan (url gambar utama, info)."""
     from PIL import Image
     info: dict = {}
@@ -245,7 +245,7 @@ def finalize_image(path: str, posts: list[dict], targets: list[dict], api, *, br
             log(f"   tulisan atas gambar dilangkau: {p['skip']}")
         else:
             png = os.path.splitext(path)[0] + "_text.png"
-            bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png, scale=video_text.text_scale(w, h))
+            bw, bh = video_text.render_png(p["text"], p.get("emoji", ""), w, png, scale=video_text.text_scale(w, h), subtext=subtext)
             text_layer = (Image.open(png), max(0, (w - bw) // 2), video_text.overlay_y(p["position"], h, bh))
             log(f"   tulisan atas gambar ({p['position']}): {p['text']} {p.get('emoji', '')}".rstrip())
 

@@ -808,7 +808,10 @@ def process_link(item: dict, pc: dict, pages: list[dict], settings: Settings, hi
         finalize = branding.finalize_image if is_image else branding.finalize
         video_url, binfo = finalize(v["path"], posts, targets, api, brand=pc.get("branding") is True,
                                     overlay_data=(overlay or {}).get("data"), want_text=overlay is not None,
-                                    caps=caps, manual=vt_manual, log=log)
+                                    caps=caps, manual=vt_manual, log=log,
+                                    subtext=__import__("video_text").subtext_for(
+                                        pc.get("video_subtext") if isinstance(pc.get("video_subtext"), str) else None,
+                                        bool(comment)))
         info = binfo.get("video_text") or {}
         if overlay is not None:
             rec["detail"]["video_text_result"] = {k: info.get(k) for k in ("text", "emoji", "position", "skip") if info.get(k)}

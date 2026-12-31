@@ -63,3 +63,27 @@ def test_landscape_text_half_size(tmp_path):
     _, h_full = vt.render_png("Gila Seram", "", 1280, str(tmp_path / "a.png"))
     _, h_half = vt.render_png("Gila Seram", "", 1280, str(tmp_path / "b.png"), scale=0.5)
     assert abs(h_half / h_full - 0.5) < 0.08
+
+
+def test_subtext_only_with_comment(tmp_path):
+    pytest.importorskip("PIL")
+    assert vt.subtext_for(None, True) == "Part 2 di komen"
+    assert vt.subtext_for(None, False) == ""
+    assert vt.subtext_for("", True) == ""
+    assert vt.subtext_for("  Baca  di komen ", True) == "Baca di komen"
+    _, h1 = vt.render_png("Gila Seram", "", 720, str(tmp_path / "a.png"))
+    _, h2 = vt.render_png("Gila Seram", "", 720, str(tmp_path / "b.png"), subtext="Part 2 di komen")
+    assert h2 > h1
+
+
+def test_child_voice_allowed():
+    import postolab_relay as pr
+    from video_checker.gemini import CHILD_DEF
+
+    class L:
+        layer, data = 3, {"custom_hits": [{"term": "kanak-kanak", "source": "speech", "evidence": "suara budak"}]}
+
+    class R:
+        layers = [L()]
+    assert pr.child_findings(R(), {"caption": ""}) == []
+    assert "HEARD" in CHILD_DEF and "ALLOWED" in CHILD_DEF

@@ -41,12 +41,13 @@ GLOSSARY = {
 
 # Peraturan SENTIASA AKTIF: video yang ada kanak-kanak / bayi tidak boleh dipost (semua profile, Auto Reels dan Video Link).
 ALWAYS_TERMS = ["kanak-kanak", "bayi"]
-CHILD_DEF = ("any real human child, toddler, baby or infant (looks younger than about 13) shown at ANY time, even briefly, "
-             "in the background, in a crowd, or in a photo or screen inside the video, or a baby or child clearly heard "
-             "crying or speaking. Cartoons, animation, dolls and toys do not count. If you are unsure because the person is "
-             "brief, far away or blurry, report it.")
+CHILD_DEF = ("any real human child, toddler, baby or infant (looks younger than about 13) SEEN at ANY time, even briefly, "
+             "in the background, in a crowd, or in a photo or screen inside the video. Only what is VISIBLE counts: a child "
+             "or baby that is only HEARD (voice, crying, laughing, talking) but never seen is ALLOWED and must NOT be reported. "
+             "Cartoons, animation, dolls and toys do not count. If you are unsure because the person is brief, far away or "
+             "blurry, report it.")
 CHILD_ONLY_PROMPT = f"""You are checking a video before it is posted on Malaysian Facebook Pages. The page owner NEVER wants
-a video that contains a child or a baby. Watch the whole video and listen to the audio.
+a video that SHOWS a child or a baby. Watch the whole video. Children's or babies' voices alone (heard, not seen) are fine.
 Answer child_present = true if the video contains: {CHILD_DEF}
 Return JSON only: {{"child_present": true, "evidence": "short reason in Bahasa Melayu", "t": 12.0}}
 Use child_present = false (and t = null) only when you are confident there is no child or baby."""

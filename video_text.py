@@ -225,9 +225,22 @@ def text_scale(w: int, h: int) -> float:
     return LANDSCAPE_TEXT_SCALE if w > h else 1.0
 
 
-def render_png(text: str, emoji: str, width: int, out: str, scale: float = 1.0) -> tuple[int, int]:
+DEFAULT_SUBTEXT = "Part 2 di komen"
+
+
+def subtext_for(setting, has_comment: bool) -> str:
+    """Tulisan kecil di bawah kotak kuning (cth. "Part 2 di komen"). Hanya bila post ada komen pertama.
+    setting: nilai tetapan profile (None = lalai, "" = tiada)."""
+    if not has_comment:
+        return ""
+    s = DEFAULT_SUBTEXT if setting is None else str(setting)
+    return re.sub(r"\s+", " ", s).strip()[:60]
+
+
+def render_png(text: str, emoji: str, width: int, out: str, scale: float = 1.0, subtext: str = "") -> tuple[int, int]:
     """Lukis tulisan (setiap baris dalam kotak kuning sendiri, emoji di baris akhir). Pulangkan (lebar, tinggi).
-    scale: saiz tulisan berbanding biasa (cth. 0.5 untuk video melintang)."""
+    scale: saiz tulisan berbanding biasa (cth. 0.5 untuk video melintang).
+    subtext: tulisan kecil putih di bawah kotak kuning (cth. "Part 2 di komen")."""
     from PIL import Image, ImageDraw
     max_w = int(width * 0.86)
     size = max(18, int(width * 0.068 * scale))
@@ -249,6 +262,14 @@ def render_png(text: str, emoji: str, width: int, out: str, scale: float = 1.0) 
         rows.append(("emoji", emos, sum(e.width for e in emos) + int(size * 0.15) * (len(emos) - 1) + 2 * pad_x))
     W = max(r[2] for r in rows)
     H = len(rows) * (line_h + 2 * pad_y) + (len(rows) - 1) * gap
+    sub_font = sub_h = sub_w = 0
+    if subtext:
+        sub_font = _font(max(14, int(size * 0.5)))
+        sa, sd = sub_font.getmetrics()
+        sub_h = sa + sd
+        sub_w = int(probe.textlength(subtext, font=sub_font)) + 8
+        W = max(W, sub_w)
+        H += int(size * 0.22) + sub_h + 6
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     y = 0
@@ -263,6 +284,15 @@ def render_png(text: str, emoji: str, width: int, out: str, scale: float = 1.0) 
                 canvas.alpha_composite(e, (ex, y + pad_y + (line_h - e.height) // 2))
                 ex += e.width + int(size * 0.15)
         y += line_h + 2 * pad_y + gap
+    if subtext:
+        from PIL import ImageFilter
+        sy = y - gap + int(size * 0.22)
+        sx = (W - sub_w) // 2 + 4
+        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(shadow).text((sx + 1, sy + 2), subtext, font=sub_font, fill=(0, 0, 0, 220))
+        canvas.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(2)))
+        draw.text((sx, sy), subtext, font=sub_font, fill=(255, 255, 255, 255),
+                  stroke_width=max(1, sub_h // 14), stroke_fill=(0, 0, 0, 200))
     canvas.save(out)
     return W, H
 
@@ -288,13 +318,13 @@ def overlay_y(position: str, video_h: int, box_h: int) -> int:
     return max(0, min(video_h - box_h, int(video_h * centre - box_h / 2)))
 
 
-def burn(path: str, text: str, emoji: str = "", position: str = "bawah") -> str:
+def burn(path: str, text: str, emoji: str = "", position: str = "bawah", subtext: str = "") -> str:
     """Bakar tulisan ke dalam video. Pulangkan laluan video baharu."""
     w, h = video_size(path)
     if not w or not h:
         raise RuntimeError("saiz video tidak diketahui")
     png = os.path.splitext(path)[0] + "_text.png"
-    bw, bh = render_png(text, emoji, w, png, scale=text_scale(w, h))
+    bw, bh = render_png(text, emoji, w, png, scale=text_scale(w, h), subtext=subtext)
     x, y = max(0, (w - bw) // 2), overlay_y(position, h, bh)
     out = os.path.splitext(path)[0] + "_text.mp4"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-i", png, "-filter_complex",
@@ -306,14 +336,15 @@ def burn(path: str, text: str, emoji: str = "", position: str = "bawah") -> str:
     return out
 
 
-def apply(path: str, data: dict | None, captions: list[str], manual: str = "", log=print) -> tuple[str, dict]:
+def apply(path: str, data: dict | None, captions: list[str], manual: str = "", log=print,
+          subtext: str = "") -> tuple[str, dict]:
     """Rancang + bakar. Tidak pernah menggagalkan post: jika ada masalah, video asal digunakan."""
     p = plan(data, captions, manual)
     if p.get("skip"):
         log(f"   tulisan atas video dilangkau: {p['skip']}")
         return path, p
     try:
-        new = burn(path, p["text"], p.get("emoji", ""), p["position"])
+        new = burn(path, p["text"], p.get("emoji", ""), p["position"], subtext=subtext)
         log(f"   tulisan atas video ({p['position']}): {p['text']} {p.get('emoji', '')}".rstrip())
         return new, p
     except Exception as e:  # noqa: BLE001
